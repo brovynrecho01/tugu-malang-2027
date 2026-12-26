@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <radialGradient id="sky" cx="50%" cy="38%" r="65%">
+      <stop offset="0%" stop-color="#142347" />
+      <stop offset="55%" stop-color="#091124" />
+      <stop offset="100%" stop-color="#050811" />
+    </radialGradient>
+    <linearGradient id="obelisk" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f4f4f0" />
+      <stop offset="55%" stop-color="#d8d4c8" />
+      <stop offset="100%" stop-color="#9ca3af" />
+    </linearGradient>
+    <linearGradient id="water" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1e3a5f" />
+      <stop offset="100%" stop-color="#081529" />
+    </linearGradient>
+  </defs>
+
+  <!-- Night Sky Background -->
+  <rect width="64" height="64" rx="14" fill="url(#sky)" />
+
+  <!-- Subtle Tactical Border -->
+  <rect x="1.5" y="1.5" width="61" height="61" rx="12.5" fill="none" stroke="#f4f4f0" stroke-opacity="0.18" stroke-width="1" />
+
+  <!-- NYE 2027 Golden & Tactical Orange Fireworks Burst -->
+  <g stroke-linecap="round">
+    <!-- Primary Hero Burst (Top-Right) -->
+    <g transform="translate(46, 17)" stroke="#ffcf4d" stroke-width="1.6">
+      <line x1="0" y1="-8" x2="0" y2="-3.2" />
+      <line x1="0" y1="3.2" x2="0" y2="8" />
+      <line x1="-8" y1="0" x2="-3.2" y2="0" />
+      <line x1="3.2" y1="0" x2="8" y2="0" />
+      <line x1="-5.6" y1="-5.6" x2="-2.4" y2="-2.4" stroke="#ff4d00" />
+      <line x1="2.4" y1="2.4" x2="5.6" y2="5.6" stroke="#ff4d00" />
+      <line x1="5.6" y1="-5.6" x2="2.4" y2="-2.4" stroke="#2ce8ff" />
+      <line x1="-2.4" y1="2.4" x2="-5.6" y2="5.6" stroke="#2ce8ff" />
+      <circle cx="0" cy="0" r="1.8" fill="#ffffff" stroke="none" />
+    </g>
+    <!-- Secondary Burst (Top-Left) -->
+    <g transform="translate(17, 21)" stroke="#2ce8ff" stroke-width="1.3" opacity="0.9">
+      <line x1="0" y1="-5.5" x2="0" y2="-2.2" />
+      <line x1="0" y1="2.2" x2="0" y2="5.5" />
+      <line x1="-5.5" y1="0" x2="-2.2" y2="0" />
+      <line x1="2.2" y1="0" x2="5.5" y2="0" />
+      <line x1="-3.8" y1="-3.8" x2="-1.6" y2="-1.6" stroke="#ffcf4d" />
+      <line x1="1.6" y1="1.6" x2="3.8" y2="3.8" stroke="#ffcf4d" />
+      <circle cx="0" cy="0" r="1.3" fill="#ffffff" stroke="none" />
+    </g>
+  </g>
+
+  <!-- Kolam Teratai Reflective Pond -->
+  <ellipse cx="32" cy="52.5" rx="22" ry="5.5" fill="url(#water)" stroke="#ffcf4d" stroke-opacity="0.38" stroke-width="1" />
+  <ellipse cx="32" cy="53.5" rx="11" ry="1.8" fill="#ffcf4d" opacity="0.22" />
+
+  <!-- Monumen Tugu Malang (Stepped Base + Tapered Bambu Runcing Obelisk + Gold Rings) -->
+  <rect x="20" y="47.5" width="24" height="3.5" rx="0.8" fill="#64748b" />
+  <rect x="24" y="44" width="16" height="3.8" rx="0.6" fill="#cbd5e1" />
+  <rect x="27.5" y="40.5" width="9" height="3.8" fill="#e2e8f0" />
+  <rect x="27" y="39.5" width="10" height="1.5" fill="#ffcf4d" />
+
+  <!-- Tapered Obelisk Shaft -->
+  <polygon points="32,12 35.4,39.5 28.6,39.5" fill="url(#obelisk)" />
+
+  <!-- Decorative Golden Monument Rings -->
+  <rect x="29.3" y="33.5" width="5.4" height="1.1" rx="0.4" fill="#ffcf4d" />
+  <rect x="30.0" y="27.5" width="4.0" height="1.0" rx="0.4" fill="#ffcf4d" />
+  <rect x="30.6" y="21.8" width="2.8" height="0.9" rx="0.4" fill="#ffcf4d" />
+
+  <!-- Warm Crown Beacon Tip -->
+  <circle cx="32" cy="12" r="2.1" fill="#ff4d00" opacity="0.45" />
+  <circle cx="32" cy="12" r="1.2" fill="#ffcf4d" />
+</svg>

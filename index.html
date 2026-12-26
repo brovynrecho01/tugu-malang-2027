@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tugu Malang 2027 — Live 3D New Year Countdown</title>
+    <meta
+      name="description"
+      content="Interactive 3D New Year 2027 Countdown & Aerial Drone Experience over Alun-Alun Tugu Malang, Kayutangan Heritage Street, and Balai Kota Malang (WIB / UTC+7)."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Tugu Malang 2027" />
+    <meta property="og:locale" content="id_ID" />
+    <meta property="og:title" content="Tugu Malang 2027 — Live 3D New Year Countdown" />
+    <meta
+      property="og:description"
+      content="Interactive 3D New Year 2027 Countdown & Aerial Drone Experience over Alun-Alun Tugu Malang, Kayutangan Heritage Street, and Balai Kota Malang."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Tugu Malang 2027 — Live 3D New Year Countdown" />
+    <meta
+      name="twitter:description"
+      content="Interactive 3D New Year 2027 Countdown — Alun-Alun Tugu Malang (WIB / UTC+7)."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="theme-color" content="#050811" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="m-0 overflow-hidden bg-[#050811] text-[#F4F4F0] antialiased selection:bg-[#FF4D00] selection:text-white">
+    <div id="app" class="relative h-screen w-screen overflow-hidden">
+      <canvas id="scene-canvas" class="block h-full w-full"></canvas>
+      <div id="hud-root" class="pointer-events-none fixed inset-0 z-10"></div>
+      <div id="archive-root" class="fixed inset-0 z-20 hidden overflow-y-auto bg-[#050811]"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
