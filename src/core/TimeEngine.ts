@@ -11,6 +11,8 @@ export interface TimeState {
   seconds: number;
   centiseconds: number;
   isMidnight: boolean;
+  /** True strictly during the 20-minute NYE fireworks show window (00:00:00 – 00:19:59 WIB) */
+  isFireworksWindowActive: boolean;
   formattedCountdown: string;
   wibClockText: string;
   /** Simulated hour of day in [0, 24) for sky/lighting systems */
@@ -18,10 +20,14 @@ export interface TimeState {
 }
 
 type MidnightCallback = () => void;
+type FireworksEndCallback = () => void;
 type ResetCallback = () => void;
 
 // Locked strictly to New Year's Eve 2027 midnight in WIB (Asia/Jakarta, UTC+7)
 const TARGET_WIB_TIMESTAMP_MS = Date.parse('2027-01-01T00:00:00+07:00');
+// Strict 20-minute automatic fireworks show window (00:00:00 -> 00:20:00 WIB = 1,200,000 ms)
+const FIREWORKS_WINDOW_DURATION_MS = 20 * 60 * 1000;
+const FIREWORKS_END_WIB_TIMESTAMP_MS = Date.parse('2027-01-01T00:20:00+07:00');
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
 const PREVIEW_DURATION_MS = 10_000;
 
@@ -52,8 +58,10 @@ export class TimeEngine {
   private mode: TimeMode = 'live';
   private previewStartWallMs = 0;
   private midnightFired = false;
+  private fireworksEndFired = false;
 
   private readonly midnightListeners = new Set<MidnightCallback>();
+  private readonly fireworksEndListeners = new Set<FireworksEndCallback>();
   private readonly resetListeners = new Set<ResetCallback>();
 
   constructor() {
@@ -62,12 +70,24 @@ export class TimeEngine {
   }
 
   /**
-   * Register callback invoked once at the exact moment the countdown hits 00:00:00.
+   * Register callback invoked when entering the active 20-minute NYE fireworks window
+   * (either crossing 00:00:00 WIB live/preview, or opening the page during 00:00:00–00:19:59 WIB).
    */
   public onMidnightReached(callback: MidnightCallback): () => void {
     this.midnightListeners.add(callback);
     return () => {
       this.midnightListeners.delete(callback);
+    };
+  }
+
+  /**
+   * Register callback invoked at 00:20:00 WIB to gracefully stop spawning new rockets
+   * while letting existing particles fade out naturally and keeping the New Year greeting visible.
+   */
+  public onFireworksEnd(callback: FireworksEndCallback): () => void {
+    this.fireworksEndListeners.add(callback);
+    return () => {
+      this.fireworksEndListeners.delete(callback);
     };
   }
 
@@ -88,25 +108,41 @@ export class TimeEngine {
     this.mode = 'preview';
     this.previewStartWallMs = performance.now();
     this.midnightFired = false;
+    this.fireworksEndFired = false;
     for (const cb of this.resetListeners) {
       cb();
     }
   }
 
   /**
-   * Restores the engine to real-time Asia/Jakarta (WIB) countdown toward 2027-01-01 00:00:00+07:00.
+   * Restores the engine to real-time Asia/Jakarta (WIB) countdown toward 2027-01-01 00:00:00+07:00
+   * and enforces the 20-minute fireworks show schedule (00:00:00 – 00:20:00 WIB).
    */
   public resetToLive(): void {
     this.mode = 'live';
-    const remaining = TARGET_WIB_TIMESTAMP_MS - Date.now();
-    if (remaining > 0) {
+    const nowMs = Date.now();
+    const inShowWindow =
+      nowMs >= TARGET_WIB_TIMESTAMP_MS && nowMs < FIREWORKS_END_WIB_TIMESTAMP_MS;
+
+    if (nowMs < TARGET_WIB_TIMESTAMP_MS) {
       this.midnightFired = false;
+      this.fireworksEndFired = false;
       for (const cb of this.resetListeners) {
         cb();
       }
-    } else if (!this.midnightFired) {
+    } else if (inShowWindow) {
+      this.fireworksEndFired = false;
+      if (!this.midnightFired) {
+        this.midnightFired = true;
+        for (const cb of this.midnightListeners) {
+          cb();
+        }
+      }
+    } else {
+      // Past 00:20:00 WIB: keep New Year greeting on HUD, stop spawning automatic fireworks
       this.midnightFired = true;
-      for (const cb of this.midnightListeners) {
+      this.fireworksEndFired = true;
+      for (const cb of this.fireworksEndListeners) {
         cb();
       }
     }
@@ -138,11 +174,24 @@ export class TimeEngine {
     }
 
     const isMidnight = rawRemainingMs <= 0;
+    const elapsedSinceMidnightMs = Math.max(0, currentSimulatedUtcMs - TARGET_WIB_TIMESTAMP_MS);
+    const isFireworksWindowActive =
+      isMidnight &&
+      elapsedSinceMidnightMs < FIREWORKS_WINDOW_DURATION_MS &&
+      currentSimulatedUtcMs < FIREWORKS_END_WIB_TIMESTAMP_MS;
     const remainingMs = Math.max(0, rawRemainingMs);
 
-    if (isMidnight && !this.midnightFired) {
+    if (isFireworksWindowActive && !this.midnightFired) {
       this.midnightFired = true;
+      this.fireworksEndFired = false;
       for (const cb of this.midnightListeners) {
+        cb();
+      }
+    } else if (isMidnight && !isFireworksWindowActive && !this.fireworksEndFired) {
+      // Gracefully stop spawning new rockets at 00:20:00 WIB (or if loaded after 00:20:00 WIB)
+      this.midnightFired = true;
+      this.fireworksEndFired = true;
+      for (const cb of this.fireworksEndListeners) {
         cb();
       }
     }
@@ -176,6 +225,7 @@ export class TimeEngine {
       seconds,
       centiseconds,
       isMidnight,
+      isFireworksWindowActive,
       formattedCountdown,
       wibClockText: formatWibClock(currentSimulatedUtcMs),
       hourOfDay,
@@ -186,6 +236,7 @@ export class TimeEngine {
     if (window.triggerPreviewMode) delete window.triggerPreviewMode;
     if (window.resetToLive) delete window.resetToLive;
     this.midnightListeners.clear();
+    this.fireworksEndListeners.clear();
     this.resetListeners.clear();
   }
 }

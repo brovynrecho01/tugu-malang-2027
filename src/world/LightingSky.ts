@@ -160,6 +160,12 @@ export class LightingSky {
   private readonly starField: THREE.Points;
   private readonly starMat: THREE.PointsMaterial;
 
+  // Phase 13: Citywide Volumetric Night-Mist Layers (single InstancedMesh draw call, Stage 6+)
+  private readonly volumetricFogGroup = new THREE.Group();
+  private readonly volumetricFogMat: THREE.ShaderMaterial;
+  private readonly volumetricFogGeo: THREE.PlaneGeometry;
+  private readonly volumetricFogMesh: THREE.InstancedMesh;
+
   // Tuned atmospheric night fog so 750m landmarks (Stasiun, Kayutangan, Jodipan) glow softly through haze
   private readonly nightFog = new THREE.FogExp2(0x050811, 0.00175);
   private readonly nightBg = new THREE.Color(0x050811);
@@ -507,6 +513,185 @@ export class LightingSky {
     this.skyGroup.add(this.starField);
 
     this.group.add(this.skyGroup);
+
+    // 6. Citywide Volumetric Night-Mist System (Phase 13, Stage 6+)
+    // Layered slow-drifting procedural noise fog sheets across Sungai Brantas, Kayutangan,
+    // Jl. Kertanegara, and Alun-Alun Tugu basin with soft radial, view-angle & near-camera fade.
+    this.volumetricFogGroup.name = 'CitywideVolumetricFog';
+    this.volumetricFogGeo = new THREE.PlaneGeometry(1, 1, 1, 1);
+    this.volumetricFogGeo.rotateX(-Math.PI / 2);
+
+    this.volumetricFogMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+      blending: THREE.NormalBlending,
+      uniforms: {
+        uTime: { value: 0 },
+        uCoolTint: { value: new THREE.Color(0x0c1732) }, // Deep nocturnal indigo mist
+        uWarmTint: { value: new THREE.Color(0x281f17) }, // Subtle sodium city-glow scatter
+      },
+      vertexShader: /* glsl */ `
+        attribute float aPhase;
+        attribute float aWarmth;
+        varying vec2 vUv;
+        varying vec3 vWorldPos;
+        varying vec3 vNormView;
+        varying vec3 vViewDir;
+        varying float vPhase;
+        varying float vWarmth;
+
+        void main() {
+          vUv = uv;
+          vPhase = aPhase;
+          vWarmth = aWarmth;
+          vec4 worldPos = modelMatrix * instanceMatrix * vec4(position, 1.0);
+          vWorldPos = worldPos.xyz;
+          vec4 mvPos = viewMatrix * worldPos;
+          mat3 instNormMat = mat3(viewMatrix * modelMatrix * instanceMatrix);
+          vNormView = normalize(instNormMat * normal + vec3(0.00001));
+          vViewDir = normalize(-mvPos.xyz + vec3(0.00001));
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform vec3 uCoolTint;
+        uniform vec3 uWarmTint;
+        varying vec2 vUv;
+        varying vec3 vWorldPos;
+        varying vec3 vNormView;
+        varying vec3 vViewDir;
+        varying float vPhase;
+        varying float vWarmth;
+
+        float hash21(vec2 p) {
+          p = fract(p * vec2(127.1, 311.7));
+          p += dot(p, p + 34.5);
+          return fract(p.x * p.y);
+        }
+
+        float vnoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float a = hash21(i);
+          float b = hash21(i + vec2(1.0, 0.0));
+          float c = hash21(i + vec2(0.0, 1.0));
+          float d = hash21(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
+
+        void main() {
+          // Soft elliptical edge fade so fog sheets never show quad borders
+          vec2 centered = (vUv - vec2(0.5)) * 2.0;
+          float r2 = clamp(dot(centered, centered), 0.0, 1.0);
+          if (r2 >= 0.995) discard;
+          float edgeFade = pow(max(1.0 - r2, 0.0001), 1.85);
+
+          // Grazing-angle fade so tilted/horizontal sheets never slice sharply edge-on
+          vec3 nV = normalize(vNormView + vec3(0.00001));
+          vec3 vD = normalize(vViewDir + vec3(0.00001));
+          float ndotv = clamp(abs(dot(nV, vD)), 0.0, 1.0);
+          float viewFade = pow(max(ndotv, 0.0001), 0.72);
+
+          // Near-camera fade preserves crystal-clear foreground details at street & hover altitudes
+          float camDist = length(cameraPosition - vWorldPos);
+          float nearFade = smoothstep(22.0, 88.0, camDist);
+          float farFade = 1.0 - smoothstep(820.0, 1450.0, camDist);
+
+          // Slow-drifting 2-octave procedural mist noise in world space
+          vec2 driftA = vWorldPos.xz * 0.0068 + vec2(uTime * 0.011, -uTime * 0.007) + vec2(vPhase);
+          vec2 driftB = vWorldPos.xz * 0.0145 + vec2(-uTime * 0.008, uTime * 0.006) - vec2(vPhase * 0.6);
+          float mist = vnoise(driftA) * 0.62 + vnoise(driftB) * 0.38;
+          float wisps = smoothstep(0.24, 0.86, mist);
+
+          vec3 fogCol = mix(uCoolTint, uWarmTint, clamp(vWarmth, 0.0, 1.0));
+          float alpha = clamp(edgeFade * viewFade * nearFade * farFade * wisps * 0.145, 0.0, 0.24);
+          if (alpha < 0.003) discard;
+
+          gl_FragColor = vec4(clamp(fogCol, 0.0, 4.0), alpha);
+        }
+      `,
+    });
+
+    // Curated volumetric mist clusters across the Malang basin
+    const mistSpecs: Array<{
+      x: number;
+      y: number;
+      z: number;
+      sx: number;
+      sz: number;
+      rotY: number;
+      tiltX: number;
+      warmth: number;
+    }> = [
+      // Sungai Brantas valley (cooler river valley night mist)
+      { x: 245, y: 4.5, z: 505, sx: 210, sz: 135, rotY: 0.45, tiltX: 0.05, warmth: 0.18 },
+      { x: 325, y: 7.5, z: 455, sx: 230, sz: 145, rotY: 0.38, tiltX: -0.04, warmth: 0.22 },
+      { x: 175, y: 6.0, z: 540, sx: 195, sz: 125, rotY: 0.52, tiltX: 0.04, warmth: 0.15 },
+      { x: 395, y: 9.0, z: 395, sx: 220, sz: 140, rotY: 0.32, tiltX: -0.05, warmth: 0.32 },
+      { x: 280, y: 13.5, z: 485, sx: 260, sz: 165, rotY: 0.41, tiltX: 0.03, warmth: 0.2 },
+      // Koridor Kayutangan Heritage (subtle warm streetlamp scattering mist)
+      { x: -425, y: 7.5, z: 310, sx: 175, sz: 220, rotY: 0.25, tiltX: 0.04, warmth: 0.68 },
+      { x: -495, y: 9.5, z: 165, sx: 185, sz: 245, rotY: 0.08, tiltX: -0.04, warmth: 0.72 },
+      { x: -505, y: 11.0, z: 10, sx: 185, sz: 230, rotY: -0.05, tiltX: 0.05, warmth: 0.65 },
+      { x: -370, y: 13.5, z: -55, sx: 245, sz: 160, rotY: 0.12, tiltX: -0.03, warmth: 0.56 },
+      { x: -230, y: 15.0, z: -38, sx: 235, sz: 165, rotY: 0.18, tiltX: 0.04, warmth: 0.54 },
+      // Jl. Kertanegara & Stasiun Malang Kota Baru axis
+      { x: 165, y: 8.5, z: 35, sx: 225, sz: 165, rotY: -0.14, tiltX: 0.04, warmth: 0.62 },
+      { x: 295, y: 10.5, z: 58, sx: 235, sz: 185, rotY: -0.08, tiltX: -0.04, warmth: 0.58 },
+      { x: 355, y: 15.5, z: 120, sx: 260, sz: 210, rotY: 0.1, tiltX: 0.03, warmth: 0.48 },
+      { x: 240, y: 16.0, z: -90, sx: 270, sz: 195, rotY: -0.25, tiltX: -0.04, warmth: 0.4 },
+      // Alun-Alun Tugu & Balai Kota perimeter basin (gently framing without blocking monument)
+      { x: 5, y: 11.5, z: 145, sx: 240, sz: 175, rotY: 0.05, tiltX: 0.04, warmth: 0.66 },
+      { x: -105, y: 10.0, z: 75, sx: 210, sz: 175, rotY: 0.42, tiltX: -0.03, warmth: 0.58 },
+      { x: 110, y: 10.5, z: 95, sx: 215, sz: 175, rotY: -0.35, tiltX: 0.04, warmth: 0.6 },
+      { x: 12, y: 14.0, z: -145, sx: 255, sz: 175, rotY: 0.1, tiltX: -0.04, warmth: 0.48 },
+      { x: -135, y: 16.5, z: -155, sx: 280, sz: 200, rotY: 0.62, tiltX: 0.03, warmth: 0.35 },
+      { x: 145, y: 17.0, z: -175, sx: 285, sz: 205, rotY: -0.52, tiltX: -0.03, warmth: 0.32 },
+      // Outer basin nocturnal indigo horizon transition layers
+      { x: -340, y: 18.0, z: -260, sx: 360, sz: 260, rotY: 0.3, tiltX: 0.04, warmth: 0.2 },
+      { x: 40, y: 19.0, z: -340, sx: 390, sz: 270, rotY: 0.05, tiltX: -0.03, warmth: 0.18 },
+      { x: 390, y: 18.5, z: -250, sx: 370, sz: 260, rotY: -0.35, tiltX: 0.04, warmth: 0.18 },
+      { x: 470, y: 16.5, z: 195, sx: 350, sz: 255, rotY: 0.2, tiltX: -0.04, warmth: 0.24 },
+      { x: -240, y: 17.5, z: 360, sx: 350, sz: 250, rotY: -0.22, tiltX: 0.04, warmth: 0.26 },
+      { x: 45, y: 17.0, z: 380, sx: 360, sz: 255, rotY: 0.12, tiltX: -0.04, warmth: 0.25 },
+      { x: -560, y: 18.5, z: 120, sx: 340, sz: 290, rotY: 0.05, tiltX: 0.03, warmth: 0.22 },
+      { x: 540, y: 19.0, z: -30, sx: 360, sz: 285, rotY: -0.1, tiltX: -0.03, warmth: 0.16 },
+    ];
+
+    const phases = new Float32Array(mistSpecs.length);
+    const warmths = new Float32Array(mistSpecs.length);
+    for (let i = 0; i < mistSpecs.length; i++) {
+      phases[i] = i * 1.73;
+      warmths[i] = mistSpecs[i].warmth;
+    }
+    this.volumetricFogGeo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phases, 1));
+    this.volumetricFogGeo.setAttribute('aWarmth', new THREE.InstancedBufferAttribute(warmths, 1));
+
+    this.volumetricFogMesh = new THREE.InstancedMesh(
+      this.volumetricFogGeo,
+      this.volumetricFogMat,
+      mistSpecs.length
+    );
+    this.volumetricFogMesh.name = 'CitywideVolumetricMistLayers';
+    this.volumetricFogMesh.frustumCulled = false;
+
+    const mistDummy = new THREE.Object3D();
+    for (let i = 0; i < mistSpecs.length; i++) {
+      const m = mistSpecs[i];
+      mistDummy.position.set(m.x, m.y, m.z);
+      mistDummy.rotation.set(m.tiltX, m.rotY, 0);
+      mistDummy.scale.set(m.sx, 1, m.sz);
+      mistDummy.updateMatrix();
+      this.volumetricFogMesh.setMatrixAt(i, mistDummy.matrix);
+    }
+    this.volumetricFogMesh.instanceMatrix.needsUpdate = true;
+
+    this.volumetricFogGroup.add(this.volumetricFogMesh);
+    this.group.add(this.volumetricFogGroup);
   }
 
   /**
@@ -791,9 +976,11 @@ export class LightingSky {
     if (stage >= 6) {
       scene.fog = this.nightFog;
       scene.background = this.nightBg;
+      this.volumetricFogGroup.visible = true;
     } else {
       scene.fog = null;
       scene.background = this.neutralBg;
+      this.volumetricFogGroup.visible = false;
     }
 
     this.skyGroup.visible = stage >= 7;
@@ -808,6 +995,7 @@ export class LightingSky {
 
   public update(elapsed: number): void {
     this.haloConeMat.uniforms.uTime.value = elapsed;
+    this.volumetricFogMat.uniforms.uTime.value = elapsed;
     if (this.skyGroup.visible) {
       this.starField.rotation.y = elapsed * 0.003;
       this.starMat.opacity = 0.8 + Math.sin(elapsed * 1.8) * 0.1;
@@ -820,6 +1008,8 @@ export class LightingSky {
     this.globeGeo.dispose();
     this.poolGeo.dispose();
     this.haloConeGeo.dispose();
+    this.volumetricFogGeo.dispose();
+    this.volumetricFogMat.dispose();
     this.poolTexture.dispose();
     this.aoTexture.dispose();
     this.polePbrMat.dispose();

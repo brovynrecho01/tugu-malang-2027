@@ -397,9 +397,8 @@ export class NewYearStage {
   private buildSweepingSkyBeams(): void {
     // Shared open cone geometry projecting UP (+Y) from apex at y = 0 to y = 145m
     const beamLength = 145;
-    const beamGeo = new THREE.ConeGeometry(10.5, beamLength, 18, 1, true);
-    // Flip cone so apex is at bottom (y=0) and wide end opens upward at y=beamLength
-    beamGeo.rotateX(Math.PI);
+    // Smooth 32x12 open-ended frustum (0.45m lamp aperture -> 11.5m wide beam) with zero degenerate apex normals
+    const beamGeo = new THREE.CylinderGeometry(11.5, 0.45, beamLength, 32, 12, true);
     beamGeo.translate(0, beamLength * 0.5, 0);
 
     const configs: Array<{
@@ -435,7 +434,7 @@ export class NewYearStage {
         fog: false,
         uniforms: {
           uColor: { value: new THREE.Color(cfg.color) },
-          uOpacity: { value: 0.26 },
+          uOpacity: { value: 0.28 },
           uTime: { value: 0 },
           uSeed: { value: cfg.phase },
         },
@@ -444,8 +443,10 @@ export class NewYearStage {
           varying vec3 vNormalView;
           varying vec3 vViewDir;
           varying vec3 vLocalPos;
+          varying vec2 vUv;
 
           void main() {
+            vUv = uv;
             vLocalPos = position;
             vHeightNorm = clamp(position.y / 145.0, 0.0, 1.0);
             vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
@@ -463,21 +464,54 @@ export class NewYearStage {
           varying vec3 vNormalView;
           varying vec3 vViewDir;
           varying vec3 vLocalPos;
+          varying vec2 vUv;
+
+          // Lightweight hash + 2D procedural value noise for drifting night mist & illuminated dust
+          float hash21(vec2 p) {
+            p = fract(p * vec2(123.34, 456.21));
+            p += dot(p, p + 45.32);
+            return fract(p.x * p.y);
+          }
+
+          float vnoise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            float a = hash21(i);
+            float b = hash21(i + vec2(1.0, 0.0));
+            float c = hash21(i + vec2(0.0, 1.0));
+            float d = hash21(i + vec2(1.0, 1.0));
+            return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+          }
 
           void main() {
-            // NaN-safe volumetric fade upward + Fresnel edge attenuation + atmospheric haze noise
+            // NaN-safe realistic volumetric spotlight attenuation
             float hClamped = clamp(vHeightNorm, 0.0, 1.0);
-            float verticalFade = pow(max(1.0 - hClamped, 0.0001), 2.0) * smoothstep(0.0, 0.035, hClamped);
+
+            // Smooth longitudinal attenuation: brightest near stage source, fading naturally into sky
+            float sourceBloom = smoothstep(0.0, 0.045, hClamped);
+            float verticalFade = pow(max(1.0 - hClamped, 0.0001), 2.35) * sourceBloom;
+
+            // Soft view-dependent Fresnel edge falloff (pow 2.5) — zero hard geometric cone edges
             vec3 nV = normalize(vNormalView + vec3(0.00001));
             vec3 vD = normalize(vViewDir + vec3(0.00001));
             float ndotv = clamp(abs(dot(nV, vD)), 0.0, 1.0);
-            float edgeSoft = pow(max(ndotv, 0.0001), 1.65);
-            float hazeA = sin(vLocalPos.y * 0.14 - uTime * 1.1 + vLocalPos.x * 0.35 + uSeed);
-            float hazeB = cos(vLocalPos.y * 0.23 - uTime * 0.75 + vLocalPos.z * 0.35 - uSeed);
-            float dustMod = 0.78 + 0.22 * (0.5 + 0.5 * hazeA * hazeB);
+            float edgeSoft = pow(max(ndotv, 0.0001), 2.5);
+
+            // Two-octave upward-scrolling procedural mist & dust noise inside the light cone
+            vec2 nUv1 = vec2(vUv.x * 5.0 + uSeed, hClamped * 6.5 - uTime * 0.28);
+            vec2 nUv2 = vec2(vUv.x * 11.0 - uSeed * 0.7, hClamped * 13.0 - uTime * 0.52);
+            float mist = vnoise(nUv1) * 0.65 + vnoise(nUv2) * 0.35;
+            float dustMod = 0.68 + 0.52 * mist;
+
+            // Subtle warm-white core near fixture lamp tapering to saturated beam hue higher up
+            float lampCore = pow(max(1.0 - hClamped, 0.0001), 6.0) * 0.55;
+            vec3 beamCol = uColor * (1.05 + (1.0 - hClamped) * 0.65) + vec3(lampCore);
+
             float alpha = clamp(verticalFade * edgeSoft * dustMod * uOpacity, 0.0, 1.0);
             if (alpha < 0.002) discard;
-            vec3 outColor = clamp(uColor * (1.2 + (1.0 - hClamped) * 0.75), 0.0, 10.0);
+
+            vec3 outColor = clamp(beamCol, 0.0, 4.0);
             gl_FragColor = vec4(outColor, alpha);
           }
         `,

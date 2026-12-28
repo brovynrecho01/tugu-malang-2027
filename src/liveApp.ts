@@ -59,6 +59,11 @@ export async function launchLiveExperience(
     fireworks.startCelebration();
   });
 
+  // Gracefully stop spawning new rockets at 00:20:00 WIB while letting active particles fade out
+  timeEngine.onFireworksEnd(() => {
+    fireworks.stopCelebration();
+  });
+
   timeEngine.onReset(() => {
     fireworks.stopCelebration();
   });
@@ -231,8 +236,13 @@ export async function launchLiveExperience(
     fireworks.update(time.delta, time.elapsed);
     drone.update(time.delta, time.elapsed);
 
-    // Update dynamic spatial ElevenLabs audio mix (crowd, traffic jam, stage music, drone swoosh/hover)
-    audioEngine.update(sceneManager.camera.position, drone.getSpeed(), drone.isIntroActive());
+    // Update dynamic spatial ElevenLabs + procedural street SFX mix
+    audioEngine.update(
+      sceneManager.camera.position,
+      drone.getSpeed(),
+      drone.isIntroActive(),
+      time.delta
+    );
 
     // Real-time half-res Planar Reflection pass (active Stage 9+)
     if (sceneManager.getGraphicStage() >= 9) {
